@@ -268,6 +268,110 @@ async function ensureYtDlpAvailable() {
   return ytDlpConfig;
 }
 
+function formatYtDlpDuration(duration) {
+  if (!Number.isFinite(duration) || duration < 0) return undefined;
+
+  const totalSeconds = Math.floor(duration);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`
+    : `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+async function fetchYtDlpEntries(target) {
+  const ytDlpConfig = await ensureYtDlpAvailable();
+  const formatArgsIndex = ytDlpConfig.args.indexOf("-f");
+  const prefixArgs =
+    formatArgsIndex === -1 ? [] : ytDlpConfig.args.slice(0, formatArgsIndex);
+  const ytDlpArgs = [
+    ...prefixArgs,
+    "--flat-playlist",
+    "--dump-json",
+    "--ignore-errors",
+    "--quiet",
+    "--no-warnings",
+    "--extractor-args",
+    "youtube:player_client=android,web",
+    target,
+  ];
+
+  return new Promise((resolve, reject) => {
+    const ytDlp = spawn(ytDlpConfig.command, ytDlpArgs, {
+      stdio: ["ignore", "pipe", "pipe"],
+      shell: false,
+    });
+    let output = "";
+    let errorOutput = "";
+
+    ytDlp.stdout.on("data", (chunk) => {
+      output += chunk.toString();
+    });
+    ytDlp.stderr.on("data", (chunk) => {
+      errorOutput += chunk.toString();
+    });
+    ytDlp.on("error", (error) => {
+      reject(new Error(`Failed to start yt-dlp for YouTube lookup: ${error.message}`));
+    });
+    ytDlp.on("close", (code) => {
+      const entries = [];
+      try {
+        for (const line of output.split(/\r?\n/).filter(Boolean)) {
+          entries.push(JSON.parse(line));
+        }
+      } catch (error) {
+        reject(new Error(`Could not parse yt-dlp output: ${error.message}`));
+        return;
+      }
+
+      if (entries.length === 0) {
+        reject(
+          new Error(
+            `yt-dlp could not load YouTube entries: ${errorOutput.trim() || `exited with code ${code}`}`,
+          ),
+        );
+        return;
+      }
+
+      resolve(
+        entries
+          .map((entry) => ({
+            source:
+              entry.webpage_url ||
+              (typeof entry.url === "string" && /^https?:\/\//i.test(entry.url)
+                ? entry.url
+                : null) ||
+              (entry.id
+                ? `https://www.youtube.com/watch?v=${encodeURIComponent(entry.id)}`
+                : null),
+            title: entry.title || entry.id,
+            channel: entry.channel || entry.uploader
+              ? { name: entry.channel || entry.uploader }
+              : undefined,
+            durationRaw:
+              entry.duration_string || formatYtDlpDuration(entry.duration),
+            live: entry.is_live === true || entry.live_status === "is_live",
+            upcoming: entry.live_status === "is_upcoming",
+            views: entry.view_count,
+          }))
+          .filter((entry) => entry.source),
+      );
+    });
+  });
+}
+
+function fetchYoutubePlaylist(url) {
+  return fetchYtDlpEntries(url);
+}
+
+function searchYoutubeVideos(query, limit = 10) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
+    throw new RangeError("YouTube search limit must be between 1 and 25.");
+  }
+  return fetchYtDlpEntries(`ytsearch${limit}:${query}`);
+}
+
 async function createYtDlpAudioStream(url, seekSeconds = null, onStreamFailure = null) {
   const ytDlpConfig = await ensureYtDlpAvailable();
   const formatArgsIndex = ytDlpConfig.args.indexOf("-f");
@@ -574,6 +678,8 @@ async function playNext(guildId, message, queues) {
 module.exports = {
   createYoutubeAudioStream,
   createSeekAudioStream,
+  fetchYoutubePlaylist,
+  searchYoutubeVideos,
   clearIdleDisconnect,
   playNext,
   resolveYtDlpPath,

@@ -1,7 +1,13 @@
 const path = require("path");
 const fs = require("fs");
 const { joinVoiceChannel, createAudioPlayer, createAudioResource, AudioPlayerStatus, VoiceConnectionStatus } = require("@discordjs/voice");
-const { clearIdleDisconnect, createSeekAudioStream, playNext } = require("./music");
+const {
+  clearIdleDisconnect,
+  createSeekAudioStream,
+  fetchYoutubePlaylist,
+  playNext,
+} = require("./music");
+const { selectYouTubeSearchResult } = require("./search");
 
 function parseTimestamp(value) {
   if (/^\d+$/.test(value)) {
@@ -99,8 +105,29 @@ async function handleCommand(message, queues, play) {
     const isYouTubeUrl = /(?:youtube\.com|youtu\.be|youtube-nocookie\.com)/i.test(source);
     const isSoundCloudUrl = /soundcloud\.com/i.test(source);
     const sourceValidation = await play.validate(source).catch(() => null);
+    let queueItems;
 
-    if (isSoundCloudUrl || sourceValidation === "soundcloud" || sourceValidation === "soundcloud_track") {
+    if (sourceValidation === "yt_playlist") {
+      try {
+        const videos = await fetchYoutubePlaylist(source);
+        queueItems = videos.map((video) => ({
+          type: "youtube",
+          source: video.source,
+          title: video.title || video.source,
+        }));
+
+        if (queueItems.length === 0) {
+          return message.reply("❌ That playlist has no playable videos.");
+        }
+
+        itemType = "youtube";
+        itemSource = source;
+        itemTitle = "YouTube playlist";
+      } catch (e) {
+        console.error("YouTube playlist lookup failed:", e);
+        return message.reply("❌ Could not load that YouTube playlist. It may be private, unavailable, or invalid.");
+      }
+    } else if (isSoundCloudUrl || sourceValidation === "soundcloud" || sourceValidation === "soundcloud_track") {
       try {
         const info = await play.soundcloud(source);
         itemType = "soundcloud";
@@ -122,17 +149,11 @@ async function handleCommand(message, queues, play) {
         itemTitle = source;
       } else {
         try {
-          message.channel.send(`:mag_right: Searching YouTube for: **${query}**...`);
-
-          const searchResults = await play.search(query, { limit: 1 });
-          if (searchResults.length === 0) {
-            return message.reply("❌ Could not find any search results for that query. Try a specific URL.");
-          }
-
-          const result = searchResults[0];
+          const result = await selectYouTubeSearchResult(message, query);
+          if (!result) return;
           itemType = "youtube";
           itemSource = result.url;
-          itemTitle = result.title;
+          itemTitle = result.title || result.url;
         } catch (e) {
           console.error("YouTube search error:", e);
           return message.reply("❌ An unexpected error occurred during the YouTube search.");
@@ -140,7 +161,9 @@ async function handleCommand(message, queues, play) {
       }
     }
 
-    const queueItem = { type: itemType, source: itemSource, title: itemTitle };
+    if (!queueItems) {
+      queueItems = [{ type: itemType, source: itemSource, title: itemTitle }];
+    }
 
     if (itemType === "youtube" && isYouTubeUrl) {
       try {
@@ -226,10 +249,12 @@ async function handleCommand(message, queues, play) {
       queues.set(message.guild.id, playerObj);
     }
 
-    playerObj.queue.push(queueItem);
+    playerObj.queue.push(...queueItems);
 
     if (playerObj.player.state.status === AudioPlayerStatus.Idle) {
       playNext(message.guild.id, message, queues);
+    } else if (queueItems.length > 1) {
+      message.channel.send(`➕ Added **${queueItems.length} tracks** from **${itemTitle}** to the queue.`);
     } else {
       message.channel.send(`➕ Added to queue: **${itemTitle}**`);
     }
