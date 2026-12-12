@@ -204,10 +204,23 @@ async function handleCommand(message, queues, play) {
             playerObj.streamFailure.source === playerObj.currentItem.source
           ) {
             const failedItem = playerObj.currentItem;
-            failedItem.retryCount = (failedItem.retryCount || 0) + 1;
             const retryError = playerObj.streamFailure.error;
+            const retryable = playerObj.streamFailure.retryable !== false;
             playerObj.streamFailure = null;
 
+            if (!retryable) {
+              console.error(
+                `[${message.guild.id}] Non-retryable stream error for ${failedItem.title}: ${retryError}`,
+              );
+              playerObj.queue.shift();
+              message.channel.send(
+                `❌ Could not play **${failedItem.title}** because its audio format is unavailable. Skipping...`,
+              );
+              await playNext(message.guild.id, message, queues);
+              return;
+            }
+
+            failedItem.retryCount = (failedItem.retryCount || 0) + 1;
             if (failedItem.retryCount <= 2) {
               console.error(
                 `[${message.guild.id}] Stream interrupted; retrying ${failedItem.title} (${failedItem.retryCount}/2): ${retryError}`,

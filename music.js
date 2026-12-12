@@ -109,8 +109,6 @@ function buildYtDlpArgs(url, seekSeconds = null) {
     "--no-warnings",
     "--js-runtimes",
     "node",
-    "--extractor-args",
-    "youtube:player_client=android,web",
   ];
 
   if (seekSeconds !== null) {
@@ -400,6 +398,15 @@ async function createYtDlpAudioStream(url, seekSeconds = null, onStreamFailure =
   );
 
   let ffmpegError = "";
+  let streamFailureReported = false;
+  const reportStreamFailure = (error, retryable = true) => {
+    if (streamFailureReported) return;
+    streamFailureReported = true;
+    if (typeof onStreamFailure === "function") {
+      onStreamFailure(error, retryable);
+    }
+  };
+
   ffmpegProcess.stderr.on("data", (chunk) => {
     ffmpegError += chunk.toString();
   });
@@ -408,6 +415,7 @@ async function createYtDlpAudioStream(url, seekSeconds = null, onStreamFailure =
 
   ytDlp.on("error", (err) => {
     console.error(`[audio] yt-dlp spawn error: ${err.message}`);
+    reportStreamFailure(`Failed to start yt-dlp: ${err.message}`, false);
     ffmpegProcess.stdin.destroy();
     output.destroy(new Error(`Failed to start yt-dlp: ${err.message}`));
   });
@@ -420,6 +428,7 @@ async function createYtDlpAudioStream(url, seekSeconds = null, onStreamFailure =
 
   ffmpegProcess.on("error", (err) => {
     console.error(`[audio] ffmpeg spawn error: ${err.message}`);
+    reportStreamFailure(`Failed to start ffmpeg: ${err.message}`, false);
     if (ytDlp.exitCode === null && !ytDlp.killed) {
       ytDlp.kill();
     }
@@ -439,17 +448,11 @@ async function createYtDlpAudioStream(url, seekSeconds = null, onStreamFailure =
 
   ytDlp.on("close", (code) => {
     if (code !== 0) {
-      if (typeof onStreamFailure === "function") {
-        onStreamFailure(
-          `yt-dlp failed while resolving audio: ${ytDlpError || "unknown yt-dlp error"}`,
-        );
-      }
+      const error = `yt-dlp failed while resolving audio: ${ytDlpError || "unknown yt-dlp error"}`;
+      const retryable = !/requested format is not available/i.test(ytDlpError);
+      reportStreamFailure(error, retryable);
       ffmpegProcess.stdin.destroy();
-      output.destroy(
-        new Error(
-          `yt-dlp failed while resolving audio: ${ytDlpError || "unknown yt-dlp error"}`,
-        ),
-      );
+      output.destroy(new Error(error));
     }
   });
 
@@ -461,22 +464,14 @@ async function createYtDlpAudioStream(url, seekSeconds = null, onStreamFailure =
       /partial file|corrupt (?:input )?packet|invalid data found/i.test(
         ffmpegError,
       );
-    if (typeof onStreamFailure === "function" && ffmpegReportedCorruption) {
-      onStreamFailure(
-        `ffmpeg reported an incomplete or corrupt stream: ${ffmpegError.trim().slice(-500)}`,
-      );
-    }
     if (code !== 0 && !ffmpegError.includes("Output file")) {
-      if (typeof onStreamFailure === "function") {
-        onStreamFailure(
-          `ffmpeg failed while converting audio: ${ffmpegError || "unknown ffmpeg error"}`,
-        );
+      if (ytDlp.exitCode === 0) {
+        const error = ffmpegReportedCorruption
+          ? `ffmpeg reported an incomplete or corrupt stream: ${ffmpegError.trim().slice(-500)}`
+          : `ffmpeg failed while converting audio: ${ffmpegError || "unknown ffmpeg error"}`;
+        reportStreamFailure(error);
+        output.destroy(new Error(error));
       }
-      output.destroy(
-        new Error(
-          `ffmpeg failed while converting audio: ${ffmpegError || "unknown ffmpeg error"}`,
-        ),
-      );
     }
   });
 
@@ -618,10 +613,11 @@ async function playNext(guildId, message, queues) {
     } else     if (nextItem.type === "youtube") {
     const youtubeStream = await createYoutubeAudioStream(
       nextItem.source,
-      (error) => {
+      (error, retryable) => {
         playerObj.streamFailure = {
           source: nextItem.source,
           error,
+          retryable,
         };
       },
     );
