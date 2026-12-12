@@ -11,6 +11,8 @@ const { download: downloadYtDlp } = require("@distube/yt-dlp");
 const path = require("path");
 const fs = require("fs");
 
+const MAX_PLAYLIST_TRACKS = 100;
+
 function getIdleTimeoutMs() {
   const configuredTimeout = Number.parseInt(
     process.env.MUSIC_IDLE_TIMEOUT_MS,
@@ -278,7 +280,7 @@ function formatYtDlpDuration(duration) {
     : `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
-async function fetchYtDlpEntries(target) {
+async function fetchYtDlpEntries(target, playlistEnd = null) {
   const ytDlpConfig = await ensureYtDlpAvailable();
   const formatArgsIndex = ytDlpConfig.args.indexOf("-f");
   const prefixArgs =
@@ -292,8 +294,11 @@ async function fetchYtDlpEntries(target) {
     "--no-warnings",
     "--extractor-args",
     "youtube:player_client=android,web",
-    target,
   ];
+  if (playlistEnd !== null) {
+    ytDlpArgs.push("--playlist-end", String(playlistEnd));
+  }
+  ytDlpArgs.push(target);
 
   return new Promise((resolve, reject) => {
     const ytDlp = spawn(ytDlpConfig.command, ytDlpArgs, {
@@ -360,7 +365,10 @@ async function fetchYtDlpEntries(target) {
 }
 
 function fetchYoutubePlaylist(url) {
-  return fetchYtDlpEntries(url);
+  return fetchYtDlpEntries(url, MAX_PLAYLIST_TRACKS + 1).then((tracks) => ({
+    tracks: tracks.slice(0, MAX_PLAYLIST_TRACKS),
+    truncated: tracks.length > MAX_PLAYLIST_TRACKS,
+  }));
 }
 
 function searchYoutubeVideos(query, limit = 10) {

@@ -106,15 +106,17 @@ async function handleCommand(message, queues, play) {
     const isSoundCloudUrl = /soundcloud\.com/i.test(source);
     const sourceValidation = await play.validate(source).catch(() => null);
     let queueItems;
+    let playlistTruncated = false;
 
     if (sourceValidation === "yt_playlist") {
       try {
-        const videos = await fetchYoutubePlaylist(source);
-        queueItems = videos.map((video) => ({
+        const playlist = await fetchYoutubePlaylist(source);
+        queueItems = playlist.tracks.map((video) => ({
           type: "youtube",
           source: video.source,
           title: video.title || video.source,
         }));
+        playlistTruncated = playlist.truncated;
 
         if (queueItems.length === 0) {
           return message.reply("❌ That playlist has no playable videos.");
@@ -270,6 +272,12 @@ async function handleCommand(message, queues, play) {
       message.channel.send(`➕ Added **${queueItems.length} tracks** from **${itemTitle}** to the queue.`);
     } else {
       message.channel.send(`➕ Added to queue: **${itemTitle}**`);
+    }
+
+    if (playlistTruncated) {
+      message.channel.send(
+        `⚠️ This playlist exceeds the 100-track limit. I added only the first 100 tracks.`,
+      );
     }
 
     return;
