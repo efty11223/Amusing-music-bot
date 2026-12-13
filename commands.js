@@ -1,6 +1,12 @@
 const path = require("path");
 const fs = require("fs");
-const { joinVoiceChannel, createAudioPlayer, createAudioResource, AudioPlayerStatus, VoiceConnectionStatus } = require("@discordjs/voice");
+const {
+  joinVoiceChannel,
+  createAudioPlayer,
+  createAudioResource,
+  AudioPlayerStatus,
+  VoiceConnectionStatus,
+} = require("@discordjs/voice");
 const {
   clearIdleDisconnect,
   createSeekAudioStream,
@@ -26,9 +32,10 @@ function parseTimestamp(value) {
   const minutes = numbers.length === 2 ? numbers[0] : numbers[1];
   if (seconds > 59 || (numbers.length === 3 && minutes > 59)) return null;
 
-  const totalSeconds = numbers.length === 2
-    ? numbers[0] * 60 + seconds
-    : numbers[0] * 3600 + minutes * 60 + seconds;
+  const totalSeconds =
+    numbers.length === 2
+      ? numbers[0] * 60 + seconds
+      : numbers[0] * 3600 + minutes * 60 + seconds;
   return Number.isSafeInteger(totalSeconds) ? totalSeconds : null;
 }
 
@@ -56,7 +63,10 @@ function leaveGuildVoice(message, queues) {
     playerObj.player.stop();
   }
 
-  if (playerObj.connection && playerObj.connection.state.status !== VoiceConnectionStatus.Destroyed) {
+  if (
+    playerObj.connection &&
+    playerObj.connection.state.status !== VoiceConnectionStatus.Destroyed
+  ) {
     playerObj.connection.destroy();
   }
 
@@ -76,33 +86,38 @@ async function handleCommand(message, queues, play) {
 
   if (command === "help") {
     return message.reply({
-      embeds: [{
-        color: 0xeea990,
-        title: "Music Bot Commands",
-        description: [
-          `\`${prefix}play <song, URL, or file>\` - Play or queue music`,
-          `\`${prefix}queue\` - Show the current queue`,
-          `\`${prefix}pause\` - Pause playback`,
-          `\`${prefix}resume\` - Resume playback`,
-          `\`${prefix}seek <timestamp>\` - Jump to a time (seconds, \`MM:SS\`, or \`HH:MM:SS\`)`,
-          `\`${prefix}skip\` / \`${prefix}next\` - Skip the current track`,
-          `\`${prefix}stop\` - Stop playback and leave voice`,
-          `\`${prefix}leave\` - Leave voice`,
-          `\`${prefix}help\` - Show this command list`,
-        ].join("\n"),
-      }],
+      embeds: [
+        {
+          color: 0xeea990,
+          title: "Music Bot Commands",
+          description: [
+            `\`${prefix}play <song, URL, or file>\` - Play or queue music`,
+            `\`${prefix}queue\` - Show the current queue`,
+            `\`${prefix}pause\` - Pause playback`,
+            `\`${prefix}resume\` - Resume playback`,
+            `\`${prefix}seek <timestamp>\` - Jump to a time (seconds, \`MM:SS\`, or \`HH:MM:SS\`)`,
+            `\`${prefix}skip\` / \`${prefix}next\` - Skip the current track`,
+            `\`${prefix}stop\` - Stop playback and leave voice`,
+            `\`${prefix}leave\` - Leave voice`,
+            `\`${prefix}help\` - Show this command list`,
+          ].join("\n"),
+        },
+      ],
     });
   }
 
   if (command === "play") {
-    if (!query) return message.reply("❌ Provide a filename, URL, or search query.");
-    if (!message.member.voice.channel) return message.reply("❌ Join a voice channel first!");
+    if (!query)
+      return message.reply("❌ Provide a filename, URL, or search query.");
+    if (!message.member.voice.channel)
+      return message.reply("❌ Join a voice channel first!");
 
     let itemType;
     let itemSource;
     let itemTitle;
 
-    const isYouTubeUrl = /(?:youtube\.com|youtu\.be|youtube-nocookie\.com)/i.test(source);
+    const isYouTubeUrl =
+      /(?:youtube\.com|youtu\.be|youtube-nocookie\.com)/i.test(source);
     const isSoundCloudUrl = /soundcloud\.com/i.test(source);
     const sourceValidation = await play.validate(source).catch(() => null);
     let queueItems;
@@ -127,9 +142,15 @@ async function handleCommand(message, queues, play) {
         itemTitle = "YouTube playlist";
       } catch (e) {
         console.error("YouTube playlist lookup failed:", e);
-        return message.reply("❌ Could not load that YouTube playlist. It may be private, unavailable, or invalid.");
+        return message.reply(
+          "❌ Could not load that YouTube playlist. It may be private, unavailable, or invalid.",
+        );
       }
-    } else if (isSoundCloudUrl || sourceValidation === "soundcloud" || sourceValidation === "soundcloud_track") {
+    } else if (
+      isSoundCloudUrl ||
+      sourceValidation === "soundcloud" ||
+      sourceValidation === "soundcloud_track"
+    ) {
       try {
         const info = await play.soundcloud(source);
         itemType = "soundcloud";
@@ -137,9 +158,15 @@ async function handleCommand(message, queues, play) {
         itemTitle = info.title;
       } catch (e) {
         console.error("SoundCloud lookup failed:", e);
-        return message.reply("❌ Error accessing that SoundCloud track. It may be private or invalid.");
+        return message.reply(
+          "❌ Error accessing that SoundCloud track. It may be private or invalid.",
+        );
       }
-    } else if (isYouTubeUrl || sourceValidation === "yt_video" || sourceValidation === "video") {
+    } else if (
+      isYouTubeUrl ||
+      sourceValidation === "yt_video" ||
+      sourceValidation === "video"
+    ) {
       itemType = "youtube";
       itemSource = source;
       itemTitle = source;
@@ -158,7 +185,9 @@ async function handleCommand(message, queues, play) {
           itemTitle = result.title || result.url;
         } catch (e) {
           console.error("YouTube search error:", e);
-          return message.reply("❌ An unexpected error occurred during the YouTube search.");
+          return message.reply(
+            "❌ An unexpected error occurred during the YouTube search.",
+          );
         }
       }
     }
@@ -172,7 +201,9 @@ async function handleCommand(message, queues, play) {
         await message.suppressEmbeds(true);
       } catch (error) {
         console.error("Could not suppress the YouTube link preview:", error);
-        await message.channel.send("⚠️ I couldn't hide the preview on your command message. Please give me the Manage Messages permission to hide it.");
+        await message.channel.send(
+          "⚠️ I couldn't hide the preview on your command message. Please give me the Manage Messages permission to hide it.",
+        );
       }
     }
 
@@ -187,7 +218,9 @@ async function handleCommand(message, queues, play) {
       const player = createAudioPlayer();
 
       player.on("error", (error) => {
-        console.error(`[Audio Player Error] Code: ${error.code} | Message: ${error.message}`);
+        console.error(
+          `[Audio Player Error] Code: ${error.code} | Message: ${error.message}`,
+        );
         player.stop();
       });
 
@@ -228,7 +261,7 @@ async function handleCommand(message, queues, play) {
                 `[${message.guild.id}] Stream interrupted; retrying ${failedItem.title} (${failedItem.retryCount}/2): ${retryError}`,
               );
               message.channel.send(
-                `⚠️ Stream interrupted. Retrying **${failedItem.title}**...`,
+                `🍋‍🟩 Stream interrupted. Retrying **${failedItem.title}**...`,
               );
               await playNext(message.guild.id, message, queues);
               return;
@@ -269,14 +302,16 @@ async function handleCommand(message, queues, play) {
     if (playerObj.player.state.status === AudioPlayerStatus.Idle) {
       playNext(message.guild.id, message, queues);
     } else if (queueItems.length > 1) {
-      message.channel.send(`➕ Added **${queueItems.length} tracks** from **${itemTitle}** to the queue.`);
+      message.channel.send(
+        `➕ Added **${queueItems.length} tracks** from **${itemTitle}** to the queue.`,
+      );
     } else {
       message.channel.send(`➕ Added to queue: **${itemTitle}**`);
     }
 
     if (playlistTruncated) {
       message.channel.send(
-        `⚠️ This playlist exceeds the 100-track limit. I added only the first 100 tracks.`,
+        `🍹 This playlist exceeds the 100-track limit. I added only the first 100 tracks.`,
       );
     }
 
@@ -289,10 +324,17 @@ async function handleCommand(message, queues, play) {
       return message.reply("❌ The queue is empty.");
     }
 
-    const current = playerObj.player.state.status === AudioPlayerStatus.Playing ? "🎶 Currently playing" : "⏸ Paused";
-    const upcoming = playerObj.queue
-      .map((item, i) => `${i === 0 ? "▶ **[CURRENT]**" : `${i}.`} **${item.title}** (${item.type})`)
-      .join("\n") || "Nothing else in queue.";
+    const current =
+      playerObj.player.state.status === AudioPlayerStatus.Playing
+        ? "🎶 Currently playing"
+        : "⏸ Paused";
+    const upcoming =
+      playerObj.queue
+        .map(
+          (item, i) =>
+            `${i === 0 ? "▶ **[CURRENT]**" : `${i}.`} **${item.title}** (${item.type})`,
+        )
+        .join("\n") || "Nothing else in queue.";
 
     return message.reply(`${current}\n${upcoming}`);
   }
@@ -328,40 +370,56 @@ async function handleCommand(message, queues, play) {
   if (command === "seek") {
     const targetSeconds = parseTimestamp(source || "");
     if (args.length !== 1 || targetSeconds === null) {
-      return message.reply(`❌ Provide a timestamp as seconds, \`MM:SS\`, or \`HH:MM:SS\` (for example, \`${prefix}seek 1:45\`).`);
+      return message.reply(
+        `❌ Provide a timestamp as seconds, \`MM:SS\`, or \`HH:MM:SS\` (for example, \`${prefix}seek 1:45\`).`,
+      );
     }
 
     const guildId = message.guild.id;
     const playerObj = queues.get(guildId);
     const currentItem = playerObj && playerObj.queue[0];
-    if (!playerObj || !playerObj.player || !currentItem ||
-        (playerObj.player.state.status !== AudioPlayerStatus.Playing &&
-         playerObj.player.state.status !== AudioPlayerStatus.Paused)) {
+    if (
+      !playerObj ||
+      !playerObj.player ||
+      !currentItem ||
+      (playerObj.player.state.status !== AudioPlayerStatus.Playing &&
+        playerObj.player.state.status !== AudioPlayerStatus.Paused)
+    ) {
       return message.reply("❌ Nothing is currently playing.");
     }
 
     if (playerObj.isTransitioning) {
-      return message.reply("❌ Please wait until the current track transition finishes.");
+      return message.reply(
+        "❌ Please wait until the current track transition finishes.",
+      );
     }
 
     const seekRequest = (playerObj.seekRequest || 0) + 1;
     playerObj.seekRequest = seekRequest;
 
     try {
-      const audioStream = await createSeekAudioStream(currentItem, targetSeconds);
-      if (queues.get(guildId) !== playerObj ||
-          playerObj.queue[0] !== currentItem ||
-          playerObj.seekRequest !== seekRequest ||
-          (playerObj.player.state.status !== AudioPlayerStatus.Playing &&
-           playerObj.player.state.status !== AudioPlayerStatus.Paused)) {
+      const audioStream = await createSeekAudioStream(
+        currentItem,
+        targetSeconds,
+      );
+      if (
+        queues.get(guildId) !== playerObj ||
+        playerObj.queue[0] !== currentItem ||
+        playerObj.seekRequest !== seekRequest ||
+        (playerObj.player.state.status !== AudioPlayerStatus.Playing &&
+          playerObj.player.state.status !== AudioPlayerStatus.Paused)
+      ) {
         audioStream.stream.destroy();
-        return message.reply("❌ The track changed before I could seek. Try again on the current track.");
+        return message.reply(
+          "❌ The track changed before I could seek. Try again on the current track.",
+        );
       }
 
-      const wasPaused = playerObj.player.state.status === AudioPlayerStatus.Paused;
+      const wasPaused =
+        playerObj.player.state.status === AudioPlayerStatus.Paused;
       const resource = createAudioResource(audioStream.stream, {
         inputType: audioStream.type || "raw",
-        inlineVolume: true
+        inlineVolume: true,
       });
       playerObj.player.play(resource);
       if (wasPaused) playerObj.player.pause();
@@ -369,7 +427,9 @@ async function handleCommand(message, queues, play) {
       return message.reply(`⏩ Jumped to ${formatTimestamp(targetSeconds)}.`);
     } catch (error) {
       console.error("Error seeking in track:", error);
-      return message.reply("❌ I couldn't seek in this track. Please try again or restart it.");
+      return message.reply(
+        "❌ I couldn't seek in this track. Please try again or restart it.",
+      );
     }
   }
 
@@ -397,7 +457,10 @@ async function handleCommand(message, queues, play) {
       playerObj.player.stop();
     }
 
-    if (playerObj.connection && playerObj.connection.state.status !== VoiceConnectionStatus.Destroyed) {
+    if (
+      playerObj.connection &&
+      playerObj.connection.state.status !== VoiceConnectionStatus.Destroyed
+    ) {
       playerObj.connection.destroy();
     }
 
