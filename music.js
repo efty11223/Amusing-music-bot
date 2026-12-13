@@ -117,6 +117,11 @@ function addYtDlpCookies(args) {
   return args;
 }
 
+function addYtDlpJsRuntime(args) {
+  args.push("--js-runtimes", process.env.YT_DLP_JS_RUNTIME || "node");
+  return args;
+}
+
 function buildYtDlpArgs(url, seekSeconds = null) {
   const args = [
     "-f",
@@ -124,9 +129,8 @@ function buildYtDlpArgs(url, seekSeconds = null) {
     "--no-playlist",
     "--quiet",
     "--no-warnings",
-    "--js-runtimes",
-    "node",
   ];
+  addYtDlpJsRuntime(args);
   addYtDlpCookies(args);
 
   if (seekSeconds !== null) {
@@ -311,6 +315,7 @@ async function fetchYtDlpEntries(target, playlistEnd = null) {
     "--extractor-args",
     "youtube:player_client=android,web",
   ];
+  addYtDlpJsRuntime(ytDlpArgs);
   addYtDlpCookies(ytDlpArgs);
   if (playlistEnd !== null) {
     ytDlpArgs.push("--playlist-end", String(playlistEnd));
