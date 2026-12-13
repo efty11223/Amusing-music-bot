@@ -249,7 +249,7 @@ async function handleCommand(message, queues, play) {
               );
               playerObj.queue.shift();
               message.channel.send(
-                `❌ Could not play **${failedItem.title}** because its audio format is unavailable. Skipping...`,
+                `❌ YouTube couldn't authorize **${failedItem.title}**, so I'm skipping it.`,
               );
               await playNext(message.guild.id, message, queues);
               return;

@@ -102,6 +102,21 @@ function formatYtDlpTimestamp(totalSeconds) {
   return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
+function addYtDlpCookies(args) {
+  const cookiesFile = process.env.YT_DLP_COOKIES;
+  if (!cookiesFile) return args;
+
+  const resolvedCookiesFile = path.resolve(cookiesFile);
+  if (!fs.existsSync(resolvedCookiesFile)) {
+    throw new Error(
+      `YT_DLP_COOKIES points to a file that does not exist: ${resolvedCookiesFile}`,
+    );
+  }
+
+  args.push("--cookies", resolvedCookiesFile);
+  return args;
+}
+
 function buildYtDlpArgs(url, seekSeconds = null) {
   const args = [
     "-f",
@@ -112,6 +127,7 @@ function buildYtDlpArgs(url, seekSeconds = null) {
     "--js-runtimes",
     "node",
   ];
+  addYtDlpCookies(args);
 
   if (seekSeconds !== null) {
     args.push(
@@ -295,6 +311,7 @@ async function fetchYtDlpEntries(target, playlistEnd = null) {
     "--extractor-args",
     "youtube:player_client=android,web",
   ];
+  addYtDlpCookies(ytDlpArgs);
   if (playlistEnd !== null) {
     ytDlpArgs.push("--playlist-end", String(playlistEnd));
   }
@@ -457,7 +474,10 @@ async function createYtDlpAudioStream(url, seekSeconds = null, onStreamFailure =
   ytDlp.on("close", (code) => {
     if (code !== 0) {
       const error = `yt-dlp failed while resolving audio: ${ytDlpError || "unknown yt-dlp error"}`;
-      const retryable = !/requested format is not available/i.test(ytDlpError);
+      const retryable =
+        !/requested format is not available|sign in to confirm|not a bot|confirm you(?:'|’)re not a bot/i.test(
+          ytDlpError,
+        );
       reportStreamFailure(error, retryable);
       ffmpegProcess.stdin.destroy();
       output.destroy(new Error(error));
