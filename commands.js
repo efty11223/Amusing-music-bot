@@ -419,7 +419,6 @@ async function handleCommand(message, queues, play) {
         playerObj.player.state.status === AudioPlayerStatus.Paused;
       const resource = createAudioResource(audioStream.stream, {
         inputType: audioStream.type || "raw",
-        inlineVolume: true,
       });
       playerObj.player.play(resource);
       if (wasPaused) playerObj.player.pause();

@@ -656,7 +656,6 @@ async function playNext(guildId, message, queues) {
     );
       resource = createAudioResource(youtubeStream.stream, {
         inputType: youtubeStream.type || "raw",
-        inlineVolume: true,
       });
     } else if (nextItem.type === "soundcloud") {
       const yt_info = await play.stream(nextItem.source, {
@@ -665,7 +664,6 @@ async function playNext(guildId, message, queues) {
 
       resource = createAudioResource(yt_info.stream, {
         inputType: yt_info.type,
-        inlineVolume: true,
       });
     }
 
