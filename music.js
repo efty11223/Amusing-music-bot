@@ -102,6 +102,16 @@ function formatYtDlpTimestamp(totalSeconds) {
   return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
+function ytDlpCookiesArgs() {
+  const candidates = [
+    process.env.YT_DLP_COOKIES,
+    path.join(__dirname, "cookies.txt"),
+    path.join(process.env.HOME || "", ".config", "yt-dlp", "cookies.txt"),
+  ].filter(Boolean);
+  const cookiesPath = candidates.find((p) => fs.existsSync(p));
+  return cookiesPath ? ["--cookies", cookiesPath] : [];
+}
+
 function buildYtDlpArgs(url, seekSeconds = null) {
   const args = [
     "-f",
@@ -111,6 +121,7 @@ function buildYtDlpArgs(url, seekSeconds = null) {
     "--no-warnings",
     "--js-runtimes",
     "node",
+    ...ytDlpCookiesArgs(),
   ];
 
   if (seekSeconds !== null) {
@@ -294,6 +305,7 @@ async function fetchYtDlpEntries(target, playlistEnd = null) {
     "--no-warnings",
     "--extractor-args",
     "youtube:player_client=android,web",
+    ...ytDlpCookiesArgs(),
   ];
   if (playlistEnd !== null) {
     ytDlpArgs.push("--playlist-end", String(playlistEnd));
