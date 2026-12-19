@@ -10,6 +10,7 @@ const play = require("play-dl");
 const { download: downloadYtDlp } = require("@distube/yt-dlp");
 const path = require("path");
 const fs = require("fs");
+const { sendNowPlaying, closeNowPlaying } = require("./nowplaying");
 
 const MAX_PLAYLIST_TRACKS = 100;
 
@@ -598,6 +599,7 @@ async function playNext(guildId, message, queues) {
   if (!playerObj) return;
 
   if (playerObj.queue.length === 0) {
+    closeNowPlaying(playerObj);
     scheduleIdleDisconnect(guildId, message, queues, playerObj);
     if (playerObj.player.state.status !== AudioPlayerStatus.Idle) {
       playerObj.player.stop();
@@ -614,6 +616,7 @@ async function playNext(guildId, message, queues) {
   clearIdleDisconnect(playerObj);
   const nextItem = playerObj.queue[0];
   playerObj.currentItem = nextItem;
+  playerObj.seekOffsetSeconds = 0;
   let resource;
 
   if (!nextItem || !nextItem.source) {
@@ -658,26 +661,7 @@ async function playNext(guildId, message, queues) {
 
     playerObj.player.play(resource);
     if (message && message.channel) {
-      const videoId =
-        nextItem.type === "youtube" ? getYoutubeVideoId(nextItem.source) : null;
-      if (videoId) {
-        message.channel.send({
-          embeds: [
-            {
-              color: 0xeea990,
-              description: `🎶 Now playing: **${nextItem.title}** (${nextItem.type})`,
-              url: nextItem.source,
-              thumbnail: {
-                url: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
-              },
-            },
-          ],
-        });
-      } else {
-        message.channel.send(
-          `🎶 Now playing: **${nextItem.title}** (${nextItem.type})`,
-        );
-      }
+      await sendNowPlaying(message, playerObj);
     }
   } catch (err) {
     console.error("Error playing item:", err);

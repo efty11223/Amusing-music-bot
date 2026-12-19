@@ -3,7 +3,7 @@ require('dotenv').config();
 // --- MUSIC LOGIC IS SEPARATED INTO music.js ---
 const { Client, GatewayIntentBits } = require("discord.js");
 const play = require("play-dl");
-const { handleCommand } = require("./commands");
+const { handleCommand, handleButtonInteraction } = require("./commands");
 
 const client = new Client({
   intents: [
@@ -37,6 +37,10 @@ client.on("clientReady", () => {
 
 client.on("messageCreate", async (message) => {
   await handleCommand(message, queues, play);
+});
+
+client.on("interactionCreate", async (interaction) => {
+  await handleButtonInteraction(interaction, queues);
 });
 
 process.on("SIGINT", shutdownBot);

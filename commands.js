@@ -14,6 +14,10 @@ const {
   playNext,
 } = require("./music");
 const { selectYouTubeSearchResult } = require("./search");
+const {
+  refreshNowPlaying,
+  closeNowPlaying,
+} = require("./nowplaying");
 
 function parseTimestamp(value) {
   if (/^\d+$/.test(value)) {
@@ -57,6 +61,7 @@ function leaveGuildVoice(message, queues) {
   }
 
   clearIdleDisconnect(playerObj);
+  closeNowPlaying(playerObj);
   queues.delete(guildId);
 
   if (playerObj.player) {
@@ -115,6 +120,7 @@ async function handleCommand(message, queues, play) {
     let itemType;
     let itemSource;
     let itemTitle;
+    let itemDurationRaw;
 
     const isYouTubeUrl =
       /(?:youtube\.com|youtu\.be|youtube-nocookie\.com)/i.test(source);
@@ -130,6 +136,8 @@ async function handleCommand(message, queues, play) {
           type: "youtube",
           source: video.source,
           title: video.title || video.source,
+          durationRaw: video.durationRaw,
+          requestedBy: message.author.username,
         }));
         playlistTruncated = playlist.truncated;
 
@@ -183,6 +191,7 @@ async function handleCommand(message, queues, play) {
           itemType = "youtube";
           itemSource = result.url;
           itemTitle = result.title || result.url;
+          itemDurationRaw = result.durationRaw;
         } catch (e) {
           console.error("YouTube search error:", e);
           return message.reply(
@@ -193,7 +202,15 @@ async function handleCommand(message, queues, play) {
     }
 
     if (!queueItems) {
-      queueItems = [{ type: itemType, source: itemSource, title: itemTitle }];
+      queueItems = [
+        {
+          type: itemType,
+          source: itemSource,
+          title: itemTitle,
+          durationRaw: itemDurationRaw,
+          requestedBy: message.author.username,
+        },
+      ];
     }
 
     if (itemType === "youtube" && isYouTubeUrl) {
@@ -350,6 +367,7 @@ async function handleCommand(message, queues, play) {
     }
 
     playerObj.player.pause();
+    refreshNowPlaying(playerObj);
     return message.reply("⏸ Music paused.");
   }
 
@@ -364,6 +382,7 @@ async function handleCommand(message, queues, play) {
     }
 
     playerObj.player.unpause();
+    refreshNowPlaying(playerObj);
     return message.reply("▶ Music resumed.");
   }
 
@@ -422,7 +441,9 @@ async function handleCommand(message, queues, play) {
         inlineVolume: true,
       });
       playerObj.player.play(resource);
+      playerObj.seekOffsetSeconds = targetSeconds;
       if (wasPaused) playerObj.player.pause();
+      refreshNowPlaying(playerObj);
 
       return message.reply(`⏩ Jumped to ${formatTimestamp(targetSeconds)}.`);
     } catch (error) {
@@ -451,6 +472,7 @@ async function handleCommand(message, queues, play) {
     }
 
     clearIdleDisconnect(playerObj);
+    closeNowPlaying(playerObj);
     queues.delete(message.guild.id);
 
     if (playerObj.player) {
@@ -472,6 +494,94 @@ async function handleCommand(message, queues, play) {
   }
 }
 
+async function handleButtonInteraction(interaction, queues) {
+  if (!interaction.isButton() || !interaction.customId.startsWith("np-")) {
+    return;
+  }
+  const playerObj = queues.get(interaction.guildId);
+  if (!playerObj || !playerObj.player) {
+    return interaction.reply({
+      content: "❌ Nothing is playing right now.",
+      ephemeral: true,
+    });
+  }
+  const memberVoice = interaction.member && interaction.member.voice.channelId;
+  const botVoice =
+    playerObj.connection &&
+    playerObj.connection.joinConfig &&
+    playerObj.connection.joinConfig.channelId;
+  if (!memberVoice || (botVoice && memberVoice !== botVoice)) {
+    return interaction.reply({
+      content: "❌ Join my voice channel first to use these controls.",
+      ephemeral: true,
+    });
+  }
+
+  try {
+    if (interaction.customId === "np-pause-resume") {
+      if (playerObj.player.state.status === AudioPlayerStatus.Paused) {
+        playerObj.player.unpause();
+      } else {
+        playerObj.player.pause();
+      }
+      const { buildNowPlaying } = require("./nowplaying");
+      return interaction.update(buildNowPlaying(playerObj));
+    }
+
+    if (interaction.customId === "np-skip") {
+      if (playerObj.queue.length === 0) {
+        return interaction.reply({
+          content: "❌ There is nothing to skip.",
+          ephemeral: true,
+        });
+      }
+      const skipped = playerObj.queue.shift();
+      await interaction.reply({
+        content: `⏭ Skipped: **${skipped.title}**`,
+        ephemeral: true,
+      });
+      return playNext(interaction.guildId, interaction, queues);
+    }
+
+    if (interaction.customId === "np-queue") {
+      const upcoming =
+        playerObj.queue
+          .map(
+            (item, i) =>
+              `${i === 0 ? "▶ **[CURRENT]**" : `${i}.`} **${item.title}** (${item.type})`,
+          )
+          .join("\n") || "Nothing else in queue.";
+      return interaction.reply({ content: upcoming, ephemeral: true });
+    }
+
+    if (interaction.customId === "np-stop") {
+      clearIdleDisconnect(playerObj);
+      closeNowPlaying(playerObj);
+      queues.delete(interaction.guildId);
+      if (playerObj.player) playerObj.player.stop();
+      if (
+        playerObj.connection &&
+        playerObj.connection.state.status !== VoiceConnectionStatus.Destroyed
+      ) {
+        playerObj.connection.destroy();
+      }
+      return interaction.reply({
+        content: "⏹ Stopped the music and left the voice channel.",
+        ephemeral: true,
+      });
+    }
+  } catch (error) {
+    console.error("Now playing button error:", error);
+    if (!interaction.replied && !interaction.deferred) {
+      return interaction.reply({
+        content: "❌ Something went wrong with that control.",
+        ephemeral: true,
+      });
+    }
+  }
+}
+
 module.exports = {
   handleCommand,
+  handleButtonInteraction,
 };
