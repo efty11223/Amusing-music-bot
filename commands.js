@@ -273,9 +273,9 @@ async function handleCommand(message, queues, play) {
             }
 
             failedItem.retryCount = (failedItem.retryCount || 0) + 1;
-            if (failedItem.retryCount <= 2) {
+            if (failedItem.retryCount <= 3) {
               console.error(
-                `[${message.guild.id}] Stream interrupted; retrying ${failedItem.title} (${failedItem.retryCount}/2): ${retryError}`,
+                `[${message.guild.id}] Stream interrupted; retrying ${failedItem.title} (${failedItem.retryCount}/3): ${retryError}`,
               );
               message.channel.send(
                 `🍋‍🟩 Stream interrupted. Retrying **${failedItem.title}**...`,
@@ -289,7 +289,7 @@ async function handleCommand(message, queues, play) {
             );
             playerObj.queue.shift();
             message.channel.send(
-              `❌ Could not recover **${failedItem.title}** after 2 retries. Skipping...`,
+              `❌ Could not recover **${failedItem.title}** after 3 retries. Skipping...`,
             );
             await playNext(message.guild.id, message, queues);
             return;

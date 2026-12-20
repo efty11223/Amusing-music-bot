@@ -119,7 +119,16 @@ function ytDlpProxyArgs() {
   return ["--proxy", proxy];
 }
 
-function buildYtDlpArgs(url, seekSeconds = null) {
+const YT_DLP_ROUTES = ["warp", "warp", "cookies", "warp-cookies"];
+
+function ytDlpRouteArgs(route) {
+  if (route === "cookies") return ytDlpCookiesArgs();
+  if (route === "warp-cookies") return [...ytDlpProxyArgs(), ...ytDlpCookiesArgs()];
+  if (route === "direct") return [];
+  return ytDlpProxyArgs().length ? ytDlpProxyArgs() : ytDlpCookiesArgs();
+}
+
+function buildYtDlpArgs(url, seekSeconds = null, route = "warp") {
   const args = [
     "-f",
     "bestaudio/best",
@@ -128,8 +137,7 @@ function buildYtDlpArgs(url, seekSeconds = null) {
     "--no-warnings",
     "--js-runtimes",
     "node",
-    ...ytDlpProxyArgs(),
-    ...(ytDlpProxyArgs().length ? [] : ytDlpCookiesArgs()),
+    ...ytDlpRouteArgs(route),
   ];
 
   if (seekSeconds !== null) {
@@ -299,7 +307,7 @@ function formatYtDlpDuration(duration) {
     : `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
-async function fetchYtDlpEntries(target, playlistEnd = null) {
+async function fetchYtDlpEntriesAttempt(target, playlistEnd, route) {
   const ytDlpConfig = await ensureYtDlpAvailable();
   const formatArgsIndex = ytDlpConfig.args.indexOf("-f");
   const prefixArgs =
@@ -313,8 +321,7 @@ async function fetchYtDlpEntries(target, playlistEnd = null) {
     "--no-warnings",
     "--extractor-args",
     "youtube:player_client=android,web",
-    ...ytDlpProxyArgs(),
-    ...(ytDlpProxyArgs().length ? [] : ytDlpCookiesArgs()),
+    ...ytDlpRouteArgs(route),
   ];
   if (playlistEnd !== null) {
     ytDlpArgs.push("--playlist-end", String(playlistEnd));
@@ -385,6 +392,28 @@ async function fetchYtDlpEntries(target, playlistEnd = null) {
   });
 }
 
+async function fetchYtDlpEntries(target, playlistEnd = null) {
+  let lastError;
+  for (let attempt = 0; attempt < YT_DLP_ROUTES.length; attempt += 1) {
+    try {
+      return await fetchYtDlpEntriesAttempt(
+        target,
+        playlistEnd,
+        YT_DLP_ROUTES[attempt],
+      );
+    } catch (error) {
+      lastError = error;
+      console.error(
+        `[yt-dlp] lookup failed via ${YT_DLP_ROUTES[attempt]} (attempt ${attempt + 1}/${YT_DLP_ROUTES.length}): ${error.message}`,
+      );
+      if (attempt < YT_DLP_ROUTES.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastError;
+}
+
 function fetchYoutubePlaylist(url) {
   return fetchYtDlpEntries(url, MAX_PLAYLIST_TRACKS + 1).then((tracks) => ({
     tracks: tracks.slice(0, MAX_PLAYLIST_TRACKS),
@@ -399,12 +428,12 @@ function searchYoutubeVideos(query, limit = 10) {
   return fetchYtDlpEntries(`ytsearch${limit}:${query}`);
 }
 
-async function createYtDlpAudioStream(url, seekSeconds = null, onStreamFailure = null) {
+async function createYtDlpAudioStream(url, seekSeconds = null, onStreamFailure = null, route = "warp") {
   const ytDlpConfig = await ensureYtDlpAvailable();
   const formatArgsIndex = ytDlpConfig.args.indexOf("-f");
   const prefixArgs =
     formatArgsIndex === -1 ? [] : ytDlpConfig.args.slice(0, formatArgsIndex);
-  const ytDlpArgs = [...prefixArgs, ...buildYtDlpArgs("URL", seekSeconds)].map(
+  const ytDlpArgs = [...prefixArgs, ...buildYtDlpArgs("URL", seekSeconds, route)].map(
     (arg) => (arg === "URL" ? url : arg),
   );
   const ytDlp = spawn(ytDlpConfig.command, ytDlpArgs, {
@@ -579,7 +608,7 @@ async function createSeekAudioStream(item, seekSeconds) {
   throw new Error(`Seeking is not supported for source type: ${item.type}`);
 }
 
-function createYoutubeAudioStream(url, onStreamFailure = null) {
+function createYoutubeAudioStream(url, onStreamFailure = null, route = "warp") {
   return play
     .stream(url, {
       discordPlayerCompatibility: true,
@@ -594,7 +623,7 @@ function createYoutubeAudioStream(url, onStreamFailure = null) {
       return { stream, type: info.type };
     })
     .catch(async (playDlError) => {
-      return createYtDlpAudioStream(url, null, onStreamFailure).catch((downloadError) => {
+      return createYtDlpAudioStream(url, null, onStreamFailure, route).catch((downloadError) => {
         throw new Error(
           `play-dl failed: ${playDlError.message}; yt-dlp download failed: ${downloadError.message}`,
         );
@@ -642,6 +671,9 @@ async function playNext(guildId, message, queues) {
       const filePath = path.resolve(__dirname, nextItem.source);
       resource = createAudioResource(filePath);
     } else     if (nextItem.type === "youtube") {
+    const route =
+      YT_DLP_ROUTES[Math.min(nextItem.retryCount || 0, YT_DLP_ROUTES.length - 1)];
+    console.log(`[yt-dlp] playing ${nextItem.title} via ${route}`);
     const youtubeStream = await createYoutubeAudioStream(
       nextItem.source,
       (error, retryable) => {
@@ -651,6 +683,7 @@ async function playNext(guildId, message, queues) {
           retryable,
         };
       },
+      route,
     );
       resource = createAudioResource(youtubeStream.stream, {
         inputType: youtubeStream.type || "raw",
