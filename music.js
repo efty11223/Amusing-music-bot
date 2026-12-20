@@ -113,6 +113,12 @@ function ytDlpCookiesArgs() {
   return cookiesPath ? ["--cookies", cookiesPath] : [];
 }
 
+function ytDlpProxyArgs() {
+  const proxy = process.env.YT_DLP_PROXY || "socks5://127.0.0.1:1080";
+  if (!proxy || proxy.toLowerCase() === "off") return [];
+  return ["--proxy", proxy];
+}
+
 function buildYtDlpArgs(url, seekSeconds = null) {
   const args = [
     "-f",
@@ -122,7 +128,8 @@ function buildYtDlpArgs(url, seekSeconds = null) {
     "--no-warnings",
     "--js-runtimes",
     "node",
-    ...ytDlpCookiesArgs(),
+    ...ytDlpProxyArgs(),
+    ...(ytDlpProxyArgs().length ? [] : ytDlpCookiesArgs()),
   ];
 
   if (seekSeconds !== null) {
@@ -306,7 +313,8 @@ async function fetchYtDlpEntries(target, playlistEnd = null) {
     "--no-warnings",
     "--extractor-args",
     "youtube:player_client=android,web",
-    ...ytDlpCookiesArgs(),
+    ...ytDlpProxyArgs(),
+    ...(ytDlpProxyArgs().length ? [] : ytDlpCookiesArgs()),
   ];
   if (playlistEnd !== null) {
     ytDlpArgs.push("--playlist-end", String(playlistEnd));
